@@ -1,0 +1,1933 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Westkust Kaart" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#15803d" />
+  <title>Westkust Panden — Prospectiekaart</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%; width: 100%; margin: 0; padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      overflow: hidden; background: #f8fafc;
+    }
+
+    /* Login-scherm */
+    #loginOverlay {
+      position: fixed; inset: 0; z-index: 9999;
+      background: linear-gradient(160deg, #f0fdf4 0%, #f8fafc 60%, #eff6ff 100%);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    #loginOverlay.verborgen { display: none; }
+    .login-kaart {
+      width: 100%; max-width: 370px; background: #ffffff;
+      border: 1px solid #cbd5e1; border-radius: 14px; padding: 24px 22px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+    }
+    .login-kaart h2 { margin: 0 0 6px 0; font-size: 19px; color: #0f172a; }
+    .login-kaart p { margin: 0 0 16px 0; font-size: 13px; color: #475569; line-height: 1.45; }
+    .login-kaart input[type="password"] {
+      width: 100%; padding: 11px 12px; font-size: 16px;
+      border: 1.5px solid #cbd5e1; border-radius: 8px; margin-bottom: 12px; outline: none;
+    }
+    .login-kaart input[type="password"]:focus { border-color: #15803d; }
+    .login-onthoud {
+      display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155;
+      margin-bottom: 14px; cursor: pointer;
+    }
+    .login-btn {
+      width: 100%; padding: 12px; font-size: 15px; font-weight: bold;
+      background: #15803d; color: #ffffff; border: none; border-radius: 8px; cursor: pointer;
+    }
+    .login-btn:hover { background: #166534; }
+    .login-btn:disabled { background: #94a3b8; cursor: wait; }
+    #loginStatus { margin-top: 12px; font-size: 13px; text-align: center; min-height: 18px; line-height: 1.4; }
+    #loginStatus.fout { color: #dc2626; font-weight: bold; }
+    #loginStatus.laden { color: #15803d; font-weight: bold; }
+
+    /* Hoofd-app */
+    #appContainer {
+      height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;
+    }
+    #appContainer.verborgen { display: none; }
+
+    /* Compacte bovenbalk (altijd zichtbaar) */
+    #topbar {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      padding: 7px 10px; padding-top: max(7px, env(safe-area-inset-top));
+      background: #ffffff; border-bottom: 1px solid #cbd5e1;
+      font-size: 13px; z-index: 20;
+    }
+    #topbar label { display: flex; align-items: center; gap: 4px; cursor: pointer; font-weight: bold; }
+    .top-btn {
+      padding: 6px 10px; background: #f1f5f9; color: #1e293b; border: 1px solid #cbd5e1;
+      border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: bold;
+    }
+    .top-btn:hover { background: #e2e8f0; }
+    .top-btn.actief { background: #dbeafe; border-color: #3b82f6; color: #1d4ed8; }
+    #teller { margin-left: auto; font-weight: bold; color: #334155; font-size: 12.5px; white-space: nowrap; }
+
+    /* Inklapbare filterbalk */
+    #filtersPanel {
+      display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+      padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid #cbd5e1; font-size: 12px; z-index: 15;
+    }
+    #filtersPanel.verborgen { display: none; }
+    #filtersPanel select, #filtersPanel input[type="number"], #filtersPanel input[type="text"] {
+      padding: 5px 7px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 12px; background: #fff;
+    }
+    #filtersPanel label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-weight: bold; color: #334155; }
+    .range-groep {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; padding: 2px 6px; font-size: 12px;
+    }
+    .range-groep input {
+      width: 60px; border: none !important; border-left: 1px solid #e2e8f0 !important;
+      border-radius: 0 !important; padding: 3px 4px !important;
+    }
+
+    /* Hoofdgedeelte: zijlijst + kaart */
+    #main { position: relative; flex: 1; display: flex; min-height: 0; width: 100%; }
+
+    /* Inklapbare zijlijst */
+    #sidebar {
+      width: 340px; max-width: 85vw; background: #ffffff; border-right: 1px solid #cbd5e1;
+      display: flex; flex-direction: column; flex-shrink: 0; z-index: 12;
+    }
+    #sidebar.verborgen { display: none; }
+    #sidebarHeader {
+      display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+      background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 12px;
+    }
+    #sidebarHeader select {
+      flex: 1; padding: 6px 7px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 12.5px; background: #fff;
+    }
+    #closeSidebarBtn {
+      background: transparent; border: none; font-size: 18px; cursor: pointer; color: #64748b; padding: 4px 8px;
+    }
+    #closeSidebarBtn:hover { color: #0f172a; }
+    #sidebarList { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px; }
+    .pand-kaart {
+      padding: 9px 10px; margin-bottom: 7px; border: 1px solid #e2e8f0; border-radius: 8px;
+      background: #fff; cursor: pointer; font-size: 12.5px; line-height: 1.45; transition: border-color 0.15s, background 0.15s;
+    }
+    .pand-kaart:hover { border-color: #94a3b8; background: #f8fafc; }
+    .pand-kaart.geselecteerd { border-color: #2563eb; background: #eff6ff; box-shadow: 0 0 0 1px #2563eb; }
+    .pand-titel { font-weight: bold; color: #0f172a; display: flex; align-items: center; gap: 6px; }
+    .pand-afstand {
+      margin-left: auto; font-size: 11px; font-weight: bold; color: #1d4ed8;
+      background: #dbeafe; padding: 1px 6px; border-radius: 10px; white-space: nowrap;
+    }
+    .pand-sub { color: #64748b; font-size: 11.5px; margin-bottom: 4px; }
+    .pand-rij { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
+    .tag-herpub {
+      display: inline-block; margin-top: 4px; padding: 2px 7px; font-size: 10.5px; font-weight: bold;
+      background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 10px;
+    }
+    .leeg-bericht { padding: 20px; text-align: center; color: #64748b; font-size: 13px; }
+
+    /* Kaart */
+    #map-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+    #map { flex: 1; width: 100%; height: 100%; }
+    .kaart-melding {
+      display: none; position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 1000; background: rgba(15, 23, 42, 0.92); color: #fff;
+      padding: 6px 13px; border-radius: 7px; font-size: 12px; pointer-events: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25); max-width: 90%; text-align: center;
+    }
+
+    /* Onderaan schuifpaneel (Google Maps-stijl voor iPhone/mobiel + tikken op sectoren) */
+    #bottomSheet {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 1100;
+      background: #ffffff; border-radius: 16px 16px 0 0;
+      box-shadow: 0 -4px 22px rgba(15, 23, 42, 0.28);
+      transform: translateY(105%); transition: transform 0.22s ease;
+      max-height: 64vh; display: flex; flex-direction: column;
+      border-top: 1px solid #cbd5e1;
+    }
+    #bottomSheet.open { transform: translateY(0); }
+    #bottomSheetHeader {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 14px 6px 14px; border-bottom: 1px solid #e2e8f0;
+      position: relative; touch-action: none;
+    }
+    .sheet-handle {
+      position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
+      width: 38px; height: 4px; border-radius: 2px; background: #cbd5e1;
+    }
+    #bottomSheetTitle {
+      font-weight: bold; font-size: 14px; color: #0f172a; padding-top: 6px; padding-right: 8px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #closeSheetBtn {
+      background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 50%;
+      width: 32px; height: 32px; font-size: 15px; font-weight: bold; color: #334155;
+      cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    }
+    #bottomSheetBody {
+      padding: 10px 14px; padding-bottom: max(16px, env(safe-area-inset-bottom));
+      overflow-y: auto; -webkit-overflow-scrolling: touch; font-size: 13.5px; line-height: 1.5;
+    }
+
+    /* Pop-ups, sector-tooltip & legenda */
+    .popup-box { font-size: 13px; min-width: 255px; max-width: 320px; line-height: 1.45; }
+    .popup-box hr, #bottomSheetBody hr { border: 0; border-top: 1px solid #e2e8f0; margin: 7px 0; }
+    .badge-live { color: #15803d; font-weight: bold; }
+    .badge-archief { color: #6b7280; font-weight: bold; }
+    .badge-afstand {
+      display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 10px;
+      background: #dbeafe; color: #1d4ed8; font-size: 11px; font-weight: bold;
+    }
+    .kloof-goed { color: #15803d; font-weight: bold; }
+    .kloof-ok { color: #d97706; font-weight: bold; }
+    .kloof-hoog { color: #dc2626; font-weight: bold; }
+    .historiek-box {
+      margin-top: 7px; padding: 7px 9px; background: #fffbeb; border: 1px solid #fde68a;
+      border-radius: 6px; font-size: 12px; line-height: 1.45;
+    }
+    .historiek-box b { color: #92400e; }
+    .actie-knoppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .actie-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 5px 8px; font-size: 11.5px; text-decoration: none;
+      background: #f1f5f9; color: #1e293b !important; border: 1px solid #cbd5e1;
+      border-radius: 5px; cursor: pointer; font-weight: 600;
+    }
+    .actie-btn:hover { background: #e2e8f0; }
+    #bottomSheetBody .actie-btn {
+      padding: 9px 11px; font-size: 13px; border-radius: 8px; flex: 1 1 auto; justify-content: center;
+    }
+
+    .sector-tooltip {
+      background: rgba(255, 255, 255, 0.97) !important;
+      border: 1.5px solid #14532d !important;
+      border-radius: 7px !important;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25) !important;
+      padding: 8px 10px !important;
+      color: #0f172a !important;
+    }
+    .sector-tt-titel { font-size: 13.5px; font-weight: bold; color: #14532d; margin-bottom: 2px; }
+    .sector-tt-sub { font-size: 11.5px; color: #64748b; margin-bottom: 7px; }
+    .sector-tt-tabel { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+    .sector-tt-tabel td { padding: 3px 0; }
+    .sector-tt-tabel td:first-child { color: #475569; padding-right: 12px; }
+    .sector-tt-tabel td:last-child { text-align: right; font-weight: bold; color: #0f172a; }
+    .sector-tt-gem td { border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 4px 0; color: #15803d !important; }
+    .sector-tt-note { font-size: 11px; color: #64748b; margin-top: 6px; font-style: italic; }
+
+    /* Legenda + mobiele inklapknop */
+    .legenda {
+      background: white; padding: 8px 10px; border-radius: 8px;
+      box-shadow: 0 1px 6px rgba(0,0,0,0.25); font-size: 12px; line-height: 1.6;
+    }
+    .legenda.verborgen { display: none; }
+    .legenda-toggle {
+      background: #fff; border: 2px solid rgba(0,0,0,0.2); border-radius: 6px;
+      padding: 6px 9px; font-size: 12px; font-weight: bold; color: #1e293b; cursor: pointer;
+    }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; flex-shrink: 0; }
+    .dot-archief { background: rgba(71, 85, 105, 0.28); border: 2px dashed #475569; }
+    .swatch { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle; border: 1.5px solid #14532d; }
+
+    /* GPS live-volgknop */
+    .gps-groep { display: flex; gap: 4px; }
+    .gps-btn {
+      background: #fff; border: 2px solid rgba(0,0,0,0.2); border-radius: 6px;
+      padding: 7px 10px; cursor: pointer; font-size: 13px; font-weight: bold; color: #1e293b;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+    }
+    .gps-btn:hover { background: #f1f5f9; }
+    .gps-btn.actief { background: #2563eb; color: #ffffff; border-color: #1d4ed8; }
+    .gps-btn.gepauzeerd { background: #dbeafe; color: #1d4ed8; border-color: #2563eb; }
+    .gps-stop {
+      display: none; background: #fff; border: 2px solid rgba(0,0,0,0.2); border-radius: 6px;
+      padding: 7px 9px; cursor: pointer; font-size: 13px; font-weight: bold; color: #dc2626;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+    }
+
+    /* Mobiele optimalisatie (iPhone / smartphone <= 768px) */
+    @media (max-width: 768px) {
+      #topbar { gap: 5px; padding: 6px 8px; padding-top: max(6px, env(safe-area-inset-top)); font-size: 12.5px; }
+      .top-btn { padding: 7px 9px; font-size: 12px; min-height: 34px; }
+      #teller { font-size: 11.5px; }
+      #filtersPanel {
+        max-height: 54vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+        padding: 10px; gap: 8px;
+      }
+      #filtersPanel select, #filtersPanel input[type="number"], #filtersPanel input[type="text"] {
+        font-size: 16px; padding: 7px 8px; flex: 1 1 140px;
+      }
+      .range-groep { flex: 1 1 100%; justify-content: space-between; padding: 4px 8px; }
+      .range-groep input { width: 82px !important; font-size: 16px !important; }
+      #sidebar {
+        position: absolute; inset: 0; width: 100%; max-width: 100%;
+        z-index: 950; border-right: none;
+      }
+      #sidebarHeader select { font-size: 16px; padding: 7px; }
+      .pand-kaart { padding: 11px 12px; font-size: 13.5px; }
+      .pand-rij { font-size: 13px; }
+      .gps-btn { padding: 8px 11px; font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Wachtwoord-scherm -->
+  <div id="loginOverlay">
+    <div class="login-kaart">
+      <h2>🔒 Westkust Prospectiekaart</h2>
+      <p>Voer het bedrijfswachtwoord in om toegang te krijgen tot de panden en prijsdata.</p>
+      <form id="loginForm">
+        <input type="text" name="username" value="Westkust Kaart" autocomplete="username" style="display:none;" aria-hidden="true">
+        <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Wachtwoord..." required>
+        <label class="login-onthoud">
+          <input type="checkbox" id="loginRemember" checked> Onthoud wachtwoord op dit toestel
+        </label>
+        <button type="submit" id="loginSubmitBtn" class="login-btn">Kaart openen</button>
+      </form>
+      <div id="loginStatus"></div>
+    </div>
+  </div>
+
+  <!-- Hoofdapplicatie -->
+  <div id="appContainer" class="verborgen">
+    <div id="topbar">
+      <label><input type="checkbox" id="chkLive" checked> Live</label>
+      <label><input type="checkbox" id="chkArchief"> Archief</label>
+
+      <button id="toggleFiltersBtn" class="top-btn actief">🔼 Filters</button>
+      <button id="toggleSidebarBtn" class="top-btn actief">📋 Lijst</button>
+      <button id="toggleSectorenBtn" class="top-btn">📊 Sectoren</button>
+      <button id="zoomSelectieBtn" class="top-btn">🎯 Zoom</button>
+      <button id="resetBtn" class="top-btn">Reset</button>
+      <button id="refreshBtn" class="top-btn" title="Nieuwste gegevens ophalen">🔄</button>
+      <button id="logoutBtn" class="top-btn" style="display:none;" title="Uitloggen">🔒</button>
+
+      <span id="teller"></span>
+    </div>
+
+    <div id="filtersPanel">
+      <select id="fGemeente"><option value="">Alle gemeenten</option></select>
+      <select id="fBuurt"><option value="">Alle buurten / sectoren</option></select>
+
+      <select id="fBebouwing">
+        <option value="">Alle bebouwing</option>
+        <option value="OB">OB</option>
+        <option value="HOB">HOB</option>
+        <option value="GB">GB</option>
+      </select>
+
+      <select id="fStaat"><option value="">Alle staten</option></select>
+
+      <select id="fNieuw">
+        <option value="">Nieuw sinds: Alle</option>
+        <option value="7">Laatste 7 dagen</option>
+        <option value="14">Laatste 14 dagen</option>
+        <option value="30">Laatste 30 dagen</option>
+      </select>
+
+      <div class="range-groep">
+        <span>Woning m²:</span>
+        <input type="number" id="fMinWoning" placeholder="Min" step="10">
+        <input type="number" id="fMaxWoning" placeholder="Max" step="10">
+      </div>
+
+      <div class="range-groep">
+        <span>Grond m²:</span>
+        <input type="number" id="fMinGrond" placeholder="Min" step="50">
+        <input type="number" id="fMaxGrond" placeholder="Max" step="50">
+      </div>
+
+      <input type="number" id="fMinDagen" placeholder="Min. dagen online" step="30" style="width: 125px;">
+      <input type="number" id="fMaxKloof" placeholder="Max % boven aankoop" step="5" style="width: 145px;">
+      <input type="number" id="fMinWinst" placeholder="Min. winst (€)" step="10000" style="width: 110px;">
+      <input type="number" id="fMaxPrijs" placeholder="Max. prijs (€)" step="25000" style="width: 110px;">
+      <input type="text" id="fZoek" placeholder="Zoek adres..." style="width: 125px;">
+      <label><input type="checkbox" id="chkHerpub"> Alleen herpublicaties</label>
+    </div>
+
+    <div id="main">
+      <div id="sidebar">
+        <div id="sidebarHeader">
+          <span><b>Sorteer:</b></span>
+          <select id="fSorteer">
+            <option value="winst_desc">Hoogste winst</option>
+            <option value="afstand_asc">📍 Dichtst bij mij</option>
+            <option value="kloof_asc">Kleinste kloof %</option>
+            <option value="nieuw_asc">Nieuwste eerst</option>
+            <option value="dagen_desc">Langst online</option>
+            <option value="prijs_asc">Laagste vraagprijs</option>
+          </select>
+          <button id="closeSidebarBtn" title="Zijlijst sluiten">✕</button>
+        </div>
+        <div id="sidebarList"></div>
+      </div>
+
+      <div id="map-wrap">
+        <div id="zoomHint" class="kaart-melding">Zoom verder in (straatniveau) om kadastrale percelen en gebouwen te zien.</div>
+        <div id="sectorLaadHint" class="kaart-melding">⏳ Statistische sectoren laden...</div>
+        <div id="map"></div>
+
+        <!-- Vast schuifpaneel onderaan (Google Maps-stijl) -->
+        <div id="bottomSheet" aria-hidden="true">
+          <div id="bottomSheetHeader">
+            <div class="sheet-handle"></div>
+            <div id="bottomSheetTitle"></div>
+            <button type="button" id="closeSheetBtn" title="Sluiten">✕</button>
+          </div>
+          <div id="bottomSheetBody"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ========================================================================
+    // INSTELLING — PLAK HIER JOUW GOOGLE APPS SCRIPT WEB-APP URL (/exec)
+    // ========================================================================
+    const API_URL = "https://script.google.com/macros/s/AKfycbxKvCxKl2OKXzwdDtBDW9CpOg6k-fL6fazR7GEMdRvt01orWToVdmYGsu4ksZAJazOO/exec";
+
+    const STORAGE_PW_KEY = "westkust_kaart_pw_v2";
+    const SESSION_PW_KEY = "westkust_kaart_session_pw_v2";
+    let actiefWachtwoord = "";
+
+    function bewaarWachtwoord(pw, permanent) {
+      try { sessionStorage.setItem(SESSION_PW_KEY, pw); } catch (e) {}
+      try {
+        if (permanent) localStorage.setItem(STORAGE_PW_KEY, pw);
+        else localStorage.removeItem(STORAGE_PW_KEY);
+      } catch (e) {}
+    }
+
+    function haalBewaardWachtwoord() {
+      try {
+        const s = sessionStorage.getItem(SESSION_PW_KEY);
+        if (s) return s;
+      } catch (e) {}
+      try { return localStorage.getItem(STORAGE_PW_KEY) || ""; } catch (e) { return ""; }
+    }
+
+    function wisBewaardWachtwoord() {
+      try { sessionStorage.removeItem(SESSION_PW_KEY); } catch (e) {}
+      try { localStorage.removeItem(STORAGE_PW_KEY); } catch (e) {}
+    }
+
+    function zetLoginStatus(tekst, type) {
+      const el = document.getElementById("loginStatus");
+      el.textContent = tekst || "";
+      el.className = type || "";
+    }
+
+    // Roept Google Apps Script aan ZONDER Google-cookies (credentials: "omit"),
+    // waardoor het iPhone multi-account probleem voor 100% wordt vermeden.
+    async function roepApiAan(actie, wachtwoord, bijwerken) {
+      if (!API_URL || API_URL.includes("PLAK_HIER") || !API_URL.startsWith("https://")) {
+        throw new Error("Vul eerst bovenaan in index.html jouw Web-app URL (/exec) in bij const API_URL.");
+      }
+
+      const payload = JSON.stringify({
+        action: actie,
+        password: wachtwoord || "",
+        update: Boolean(bijwerken)
+      });
+
+      // 1. Probeer POST (wachtwoord in body, geen CORS preflight door text/plain)
+      try {
+        const resp = await fetch(API_URL, {
+          method: "POST",
+          credentials: "omit",
+          redirect: "follow",
+          body: payload
+        });
+        const txt = await resp.text();
+        if (resp.ok && txt.trim().startsWith("{")) {
+          return JSON.parse(txt);
+        }
+      } catch (e) {}
+
+      // 2. Fallback via GET (ook met credentials: "omit")
+      const params = new URLSearchParams({ action: actie, pw: wachtwoord || "" });
+      if (bijwerken) params.set("update", "1");
+      const getUrl = API_URL + (API_URL.includes("?") ? "&" : "?") + params.toString();
+
+      const respGet = await fetch(getUrl, {
+        method: "GET",
+        credentials: "omit",
+        redirect: "follow"
+      });
+      const txtGet = await respGet.text();
+      if (!respGet.ok || !txtGet.trim().startsWith("{")) {
+        throw new Error("Kon geen verbinding maken met de Google Sheet API (controleer of de Web-app op 'Iedereen' staat).");
+      }
+      return JSON.parse(txtGet);
+    }
+
+    async function probeerAanmelden(wachtwoord, onthouden, isAutoLogin) {
+      const btn = document.getElementById("loginSubmitBtn");
+      btn.disabled = true;
+      zetLoginStatus(isAutoLogin ? "⏳ Automatisch aanmelden & kaart laden..." : "⏳ Controleren & kaart laden...", "laden");
+
+      try {
+        const res = await roepApiAan("data", wachtwoord, false);
+        btn.disabled = false;
+        if (res.ok && res.data) {
+          actiefWachtwoord = wachtwoord;
+          bewaarWachtwoord(wachtwoord, onthouden);
+          document.getElementById("loginOverlay").classList.add("verborgen");
+          document.getElementById("appContainer").classList.remove("verborgen");
+          if (wachtwoord) {
+            document.getElementById("logoutBtn").style.display = "inline-block";
+          }
+          startKaartApp(res.data);
+        } else {
+          if (isAutoLogin) wisBewaardWachtwoord();
+          zetLoginStatus(res.fout || "Onjuist wachtwoord.", "fout");
+          document.getElementById("loginPassword").focus();
+        }
+      } catch (err) {
+        btn.disabled = false;
+        zetLoginStatus(err && err.message ? err.message : String(err), "fout");
+      }
+    }
+
+    // Boot-flow bij openen van de pagina
+    document.getElementById("loginForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const pw = document.getElementById("loginPassword").value;
+      const onthoud = document.getElementById("loginRemember").checked;
+      probeerAanmelden(pw, onthoud, false);
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      wisBewaardWachtwoord();
+      location.reload();
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", () => {
+      const base = location.origin + location.pathname;
+      location.replace(base + "?v=" + Date.now());
+    });
+
+    (async function init() {
+      const opgeslagen = haalBewaardWachtwoord();
+      if (opgeslagen) {
+        document.getElementById("loginPassword").value = opgeslagen;
+        const wasPermanent = Boolean((() => { try { return localStorage.getItem(STORAGE_PW_KEY); } catch (e) { return ""; } })());
+        probeerAanmelden(opgeslagen, wasPermanent, true);
+        return;
+      }
+
+      // Controleer of wachtwoord eventueel uit staat in Code.gs
+      try {
+        const st = await roepApiAan("status", "", false);
+        if (st && st.ok && st.wachtwoordVereist === false) {
+          probeerAanmelden("", false, true);
+          return;
+        }
+      } catch (e) {
+        zetLoginStatus(e.message, "fout");
+        return;
+      }
+      setTimeout(() => document.getElementById("loginPassword").focus(), 100);
+    })();
+
+    // ========================================================================
+    // HOOFD-KAARTAPPLICATIE
+    // ========================================================================
+    function startKaartApp(data) {
+      const allePanden = [...(data.live || []), ...(data.archief || [])];
+      const sectorPrijzenLijst = data.sectorPrijzen || [];
+
+      const isTouch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+      const isMobiel = () => window.innerWidth <= 768;
+
+      // Start filters & zijlijst standaard ingeklapt op gsm (<= 768px)
+      if (isMobiel()) {
+        document.getElementById("filtersPanel").classList.add("verborgen");
+        document.getElementById("toggleFiltersBtn").classList.remove("actief");
+        document.getElementById("sidebar").classList.add("verborgen");
+        document.getElementById("toggleSidebarBtn").classList.remove("actief");
+      }
+
+      const map = L.map("map", { maxZoom: 22 }).setView([51.115, 2.65], 12);
+
+      map.createPane("sectorenPane");
+      map.getPane("sectorenPane").style.zIndex = 350;
+
+      const osmLaag = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxNativeZoom: 19,
+        maxZoom: 22,
+        attribution: "&copy; OpenStreetMap"
+      }).addTo(map);
+
+      const satellietLaag = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxNativeZoom: 18,
+          maxZoom: 22,
+          attribution: "&copy; Esri"
+        }
+      );
+
+      const percelenLaag = L.tileLayer.wms(
+        "https://geo.api.vlaanderen.be/GRB/wms",
+        {
+          layers: "GRB_ADP,GRB_GBG",
+          format: "image/png",
+          transparent: true,
+          opacity: 0.85,
+          maxZoom: 22,
+          attribution: "&copy; Digitaal Vlaanderen (GRB)"
+        }
+      );
+
+      const statSectorenLaag = L.layerGroup();
+      let sectorenGeladen = false;
+      let sectorenBezig = false;
+      let sectorenGeoJsonLaag = null;
+      let geselecteerdeSectorLaag = null;
+
+      L.control.layers(
+        {
+          "Stratenkaart": osmLaag,
+          "Satelliet (Luchtfoto)": satellietLaag
+        },
+        {
+          "Percelen & gebouwen (GRB — zoom in)": percelenLaag,
+          "Statistische sectoren (prijzen)": statSectorenLaag
+        },
+        { position: "topright" }
+      ).addTo(map);
+
+      const zoomHint = document.getElementById("zoomHint");
+      const sectorLaadHint = document.getElementById("sectorLaadHint");
+
+      function updateZoomHint() {
+        const actief = map.hasLayer(percelenLaag);
+        zoomHint.style.display = (actief && map.getZoom() < 15) ? "block" : "none";
+      }
+
+      function updateSectorUi() {
+        const actief = map.hasLayer(statSectorenLaag);
+        document.getElementById("toggleSectorenBtn").classList.toggle("actief", actief);
+        const secLeg = document.getElementById("sectorLegenda");
+        if (secLeg) secLeg.style.display = actief ? "block" : "none";
+      }
+
+      map.on("overlayadd", e => {
+        updateZoomHint();
+        if (e.layer === statSectorenLaag) {
+          updateSectorUi();
+          laadStatistischeSectorenIndienNodig();
+        }
+      });
+
+      map.on("overlayremove", e => {
+        updateZoomHint();
+        if (e.layer === statSectorenLaag) {
+          updateSectorUi();
+          resetGeselecteerdeSector();
+        }
+      });
+
+      map.on("zoomend", updateZoomHint);
+
+      document.getElementById("toggleSectorenBtn").addEventListener("click", () => {
+        if (map.hasLayer(statSectorenLaag)) {
+          map.removeLayer(statSectorenLaag);
+        } else {
+          map.addLayer(statSectorenLaag);
+        }
+        updateSectorUi();
+      });
+
+      // ======================================================================
+      // ONDERAAN SCHUIFPANEEL (BOTTOM SHEET) VOOR IPHONE / TOUCH
+      // ======================================================================
+      const bottomSheet = document.getElementById("bottomSheet");
+      const bottomSheetHeader = document.getElementById("bottomSheetHeader");
+      const bottomSheetTitle = document.getElementById("bottomSheetTitle");
+      const bottomSheetBody = document.getElementById("bottomSheetBody");
+
+      function openBottomSheet(titel, htmlInhoud) {
+        bottomSheetTitle.textContent = titel;
+        bottomSheetBody.innerHTML = htmlInhoud;
+        bottomSheetBody.scrollTop = 0;
+        bottomSheet.classList.add("open");
+        bottomSheet.setAttribute("aria-hidden", "false");
+        const legDiv = document.getElementById("legendaBox");
+        if (legDiv && isMobiel()) legDiv.classList.add("verborgen");
+      }
+
+      function sluitBottomSheet() {
+        bottomSheet.classList.remove("open");
+        bottomSheet.setAttribute("aria-hidden", "true");
+        resetGeselecteerdeSector();
+      }
+
+      document.getElementById("closeSheetBtn").addEventListener("click", sluitBottomSheet);
+
+      let touchStartY = null;
+      bottomSheetHeader.addEventListener("touchstart", e => {
+        if (e.touches && e.touches.length === 1) touchStartY = e.touches[0].clientY;
+      }, { passive: true });
+      bottomSheetHeader.addEventListener("touchend", e => {
+        if (touchStartY !== null && e.changedTouches && e.changedTouches.length === 1) {
+          if (e.changedTouches[0].clientY - touchStartY > 38) {
+            sluitBottomSheet();
+          }
+        }
+        touchStartY = null;
+      }, { passive: true });
+
+      function resetGeselecteerdeSector() {
+        if (geselecteerdeSectorLaag && sectorenGeoJsonLaag) {
+          sectorenGeoJsonLaag.resetStyle(geselecteerdeSectorLaag);
+          geselecteerdeSectorLaag = null;
+        }
+      }
+
+      // ======================================================================
+      // LIVE GPS-VOLGMODUS & AFSTANDSBEREKENING
+      // ======================================================================
+      let huidigeGps = null;
+      let laatsteLijstGps = null;
+      let gpsVolgenActief = false;
+      let gpsAutoCentreren = false;
+      let gpsMarker = null;
+      let gpsCirkel = null;
+      let gpsVolgBtn = null;
+      let gpsStopBtn = null;
+
+      function afstandInMeters(lat1, lon1, lat2, lon2) {
+        const R = 6371000;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function formatAfstand(meters) {
+        if (meters === null || meters === undefined || isNaN(meters)) return "";
+        if (meters < 1000) return Math.round(meters) + " m";
+        return (meters / 1000).toFixed(1).replace(".", ",") + " km";
+      }
+
+      function afstandTotPand(p) {
+        if (!huidigeGps || !p.lat || !p.lon) return null;
+        return afstandInMeters(huidigeGps.lat, huidigeGps.lon, p.lat, p.lon);
+      }
+
+      function updateGpsKnoppenUi() {
+        if (!gpsVolgBtn || !gpsStopBtn) return;
+        if (!gpsVolgenActief) {
+          gpsVolgBtn.textContent = "📍 Volg mij";
+          gpsVolgBtn.className = "gps-btn";
+          gpsStopBtn.style.display = "none";
+        } else if (gpsAutoCentreren) {
+          gpsVolgBtn.textContent = "🔵 Volgen AAN";
+          gpsVolgBtn.className = "gps-btn actief";
+          gpsStopBtn.style.display = "inline-block";
+        } else {
+          gpsVolgBtn.textContent = "🎯 Hercentreer";
+          gpsVolgBtn.className = "gps-btn gepauzeerd";
+          gpsStopBtn.style.display = "inline-block";
+        }
+      }
+
+      function startGpsVolgen(metCentreren) {
+        gpsVolgenActief = true;
+        gpsAutoCentreren = Boolean(metCentreren);
+        updateGpsKnoppenUi();
+        map.locate({
+          watch: true,
+          setView: false,
+          enableHighAccuracy: true,
+          maximumAge: 5000,
+          timeout: 15000
+        });
+      }
+
+      function stopGpsVolgen() {
+        gpsVolgenActief = false;
+        gpsAutoCentreren = false;
+        map.stopLocate();
+        if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
+        if (gpsCirkel) { map.removeLayer(gpsCirkel); gpsCirkel = null; }
+        updateGpsKnoppenUi();
+      }
+
+      const gpsControl = L.control({ position: "topleft" });
+      gpsControl.onAdd = () => {
+        const wrap = L.DomUtil.create("div", "gps-groep");
+        L.DomEvent.disableClickPropagation(wrap);
+
+        gpsVolgBtn = L.DomUtil.create("button", "gps-btn", wrap);
+        gpsVolgBtn.type = "button";
+        gpsVolgBtn.title = "Volg mijn live GPS-locatie op de baan";
+
+        gpsStopBtn = L.DomUtil.create("button", "gps-stop", wrap);
+        gpsStopBtn.type = "button";
+        gpsStopBtn.textContent = "✕";
+        gpsStopBtn.title = "Stop live GPS-volgen";
+
+        gpsVolgBtn.onclick = () => {
+          if (!gpsVolgenActief) {
+            startGpsVolgen(true);
+          } else {
+            gpsAutoCentreren = true;
+            updateGpsKnoppenUi();
+            if (huidigeGps) {
+              map.setView([huidigeGps.lat, huidigeGps.lon], Math.max(map.getZoom(), 15), { animate: true });
+            }
+          }
+        };
+
+        gpsStopBtn.onclick = stopGpsVolgen;
+        updateGpsKnoppenUi();
+        return wrap;
+      };
+      gpsControl.addTo(map);
+
+      map.on("dragstart", () => {
+        if (gpsVolgenActief && gpsAutoCentreren) {
+          gpsAutoCentreren = false;
+          updateGpsKnoppenUi();
+        }
+      });
+
+      map.on("locationfound", e => {
+        huidigeGps = { lat: e.latlng.lat, lon: e.latlng.lng, accuracy: e.accuracy || 0 };
+
+        if (gpsCirkel) map.removeLayer(gpsCirkel);
+        if (gpsMarker) map.removeLayer(gpsMarker);
+
+        const nauwkeurigheid = Math.min(e.accuracy || 30, 300);
+        gpsCirkel = L.circle(e.latlng, {
+          radius: nauwkeurigheid,
+          color: "#2563eb",
+          weight: 1,
+          fillColor: "#3b82f6",
+          fillOpacity: 0.14,
+          interactive: false
+        }).addTo(map);
+
+        gpsMarker = L.circleMarker(e.latlng, {
+          radius: 8,
+          color: "#ffffff",
+          weight: 3,
+          fillColor: "#2563eb",
+          fillOpacity: 1,
+          interactive: false
+        }).addTo(map);
+
+        if (gpsAutoCentreren) {
+          map.setView(e.latlng, Math.max(map.getZoom(), 15), { animate: true });
+        }
+
+        const bewogen = !laatsteLijstGps ||
+          afstandInMeters(laatsteLijstGps.lat, laatsteLijstGps.lon, huidigeGps.lat, huidigeGps.lon) >= 15;
+        if (bewogen) {
+          laatsteLijstGps = { lat: huidigeGps.lat, lon: huidigeGps.lon };
+          tekenZijlijst(laatsteGefilterd);
+        }
+      });
+
+      map.on("locationerror", () => {
+        stopGpsVolgen();
+        alert("Locatie kon niet worden opgehaald. Controleer in iPhone Instellingen > Privacy > Locatievoorzieningen of Safari toegang heeft.");
+      });
+
+      // ======================================================================
+      // STATISTISCHE SECTOREN: MATCHEN MET EXCEL-PRIJZEN & HOVER / TIK
+      // ======================================================================
+      const NIS_NAAR_GEMEENTEN = {
+        "38008": ["De Panne"],
+        "38014": ["Koksijde", "Oostduinkerke", "Sint-Idesbald"],
+        "38016": ["Nieuwpoort"],
+        "35011": ["Middelkerke"]
+      };
+
+      function formatPrijsM2(val) {
+        if (val === null || val === undefined || isNaN(val)) return "-";
+        const [geheel, dec] = Number(val).toFixed(2).split(".");
+        return geheel.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + dec + " €/m²";
+      }
+
+      function formatGrootBedrag(val) {
+        if (val === null || val === undefined || isNaN(val)) return "";
+        return "€ " + Math.round(val).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      }
+
+      function kleurVoorSectorGem(gem) {
+        if (gem === null || gem === undefined) return "#94a3b8";
+        if (gem >= 3000) return "#052e16";
+        if (gem >= 2600) return "#15803d";
+        if (gem >= 2200) return "#22c55e";
+        return "#86efac";
+      }
+
+      function normNaam(s) {
+        return String(s || "")
+          .toLowerCase()
+          .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, " ")
+          .trim();
+      }
+
+      function puntInRing(lon, lat, ring) {
+        let binnen = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i][0], yi = ring[i][1];
+          const xj = ring[j][0], yj = ring[j][1];
+          const snijdt = ((yi > lat) !== (yj > lat)) &&
+            (lon < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi);
+          if (snijdt) binnen = !binnen;
+        }
+        return binnen;
+      }
+
+      function puntInPolygonCoords(lon, lat, polyCoords) {
+        if (!polyCoords || !polyCoords.length) return false;
+        if (!puntInRing(lon, lat, polyCoords[0])) return false;
+        for (let h = 1; h < polyCoords.length; h++) {
+          if (puntInRing(lon, lat, polyCoords[h])) return false;
+        }
+        return true;
+      }
+
+      function puntInFeature(lon, lat, geometry) {
+        if (!geometry) return false;
+        if (geometry.type === "Polygon") {
+          return puntInPolygonCoords(lon, lat, geometry.coordinates);
+        }
+        if (geometry.type === "MultiPolygon") {
+          return geometry.coordinates.some(poly => puntInPolygonCoords(lon, lat, poly));
+        }
+        return false;
+      }
+
+      function berekenBbox(geometry) {
+        let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+        const bezoek = (c) => {
+          if (typeof c[0] === "number") {
+            if (c[0] < minLon) minLon = c[0];
+            if (c[0] > maxLon) maxLon = c[0];
+            if (c[1] < minLat) minLat = c[1];
+            if (c[1] > maxLat) maxLat = c[1];
+          } else {
+            for (let i = 0; i < c.length; i++) bezoek(c[i]);
+          }
+        };
+        bezoek(geometry.coordinates);
+        return { minLon, maxLon, minLat, maxLat };
+      }
+
+      const prijsPerGemEnNaam = {};
+      const prijzenPerGem = {};
+      sectorPrijzenLijst.forEach(sp => {
+        const k = `${sp.gemeente.toLowerCase()}||${normNaam(sp.naam)}`;
+        prijsPerGemEnNaam[k] = sp;
+        if (!prijzenPerGem[sp.gemeente]) prijzenPerGem[sp.gemeente] = [];
+        prijzenPerGem[sp.gemeente].push(sp);
+      });
+
+      function zoekPrijsOpNaamInLijst(zoekTekst, lijst) {
+        const nZoek = normNaam(zoekTekst);
+        if (!nZoek || !lijst || lijst.length === 0) return null;
+        const zoekTokens = nZoek.split(" ").filter(t => t.length >= 3);
+
+        let beste = null;
+        let besteScore = 0;
+        for (let i = 0; i < lijst.length; i++) {
+          const sp = lijst[i];
+          if (sp.naam.toLowerCase().includes("(gemeente)")) continue;
+          const nSp = normNaam(sp.naam);
+          if (!nSp) continue;
+
+          let score = 0;
+          if (nSp === nZoek) {
+            score = 100;
+          } else if (nSp.includes(nZoek) || nZoek.includes(nSp)) {
+            score = 70;
+          } else if (zoekTokens.length > 0) {
+            const spTokens = nSp.split(" ").filter(t => t.length >= 3);
+            const overlap = zoekTokens.filter(t => spTokens.some(st => st.includes(t) || t.includes(st))).length;
+            if (overlap > 0) score = overlap * 25;
+          }
+          if (score > besteScore) {
+            besteScore = score;
+            beste = sp;
+          }
+        }
+        return besteScore >= 25 ? beste : null;
+      }
+
+      function zoekSectorPrijsVoorFeature(feature) {
+        const props = feature.properties || {};
+        const codSec = String(props.CODSEC || "").trim();
+        let nis = String(props.NISCODE || "").trim();
+        if (!nis && /^\d{5}/.test(codSec)) nis = codSec.substring(0, 5);
+        const secNaam = String(props.SECNAAM || "").trim();
+        const gemeenten = NIS_NAAR_GEMEENTEN[nis] || [];
+        const bbox = berekenBbox(feature.geometry);
+
+        const stemmen = {};
+        const objectPerKey = {};
+        for (let i = 0; i < allePanden.length; i++) {
+          const p = allePanden[i];
+          if (!p.buurt || !p.lat || !p.lon) continue;
+          if (p.lon < bbox.minLon || p.lon > bbox.maxLon || p.lat < bbox.minLat || p.lat > bbox.maxLat) continue;
+          if (!puntInFeature(p.lon, p.lat, feature.geometry)) continue;
+
+          const key = `${p.gemeente.toLowerCase()}||${normNaam(p.buurt)}`;
+          let gevonden = prijsPerGemEnNaam[key];
+          if (!gevonden) {
+            gevonden = zoekPrijsOpNaamInLijst(p.buurt, prijzenPerGem[p.gemeente] || []);
+          }
+          if (gevonden) {
+            const gKey = `${gevonden.gemeente.toLowerCase()}||${normNaam(gevonden.naam)}`;
+            stemmen[gKey] = (stemmen[gKey] || 0) + 1;
+            objectPerKey[gKey] = gevonden;
+          }
+        }
+
+        let besteKey = null;
+        let hoogsteStemmen = 0;
+        Object.keys(stemmen).forEach(k => {
+          if (stemmen[k] > hoogsteStemmen) {
+            hoogsteStemmen = stemmen[k];
+            besteKey = k;
+          }
+        });
+        if (besteKey) {
+          return { matchType: "exact", info: objectPerKey[besteKey] };
+        }
+
+        let kandidaten = [];
+        if (gemeenten.length > 0) {
+          gemeenten.forEach(g => {
+            kandidaten = kandidaten.concat(prijzenPerGem[g] || []);
+          });
+        } else {
+          kandidaten = sectorPrijzenLijst;
+        }
+
+        const naamMatch = zoekPrijsOpNaamInLijst(secNaam, kandidaten);
+        if (naamMatch) {
+          return { matchType: "naam", info: naamMatch };
+        }
+
+        for (const g of gemeenten) {
+          const gemRij = (prijzenPerGem[g] || []).find(sp => sp.naam.toLowerCase().includes("(gemeente)"));
+          if (gemRij) {
+            return { matchType: "gemeente", info: gemRij };
+          }
+        }
+
+        return { matchType: "geen", info: null };
+      }
+
+      function bouwSectorTooltipHtml(props, match, zonderTitel) {
+        const statNaam = escapeHtml(props.SECNAAM || "Onbekende sector");
+        const codSec = escapeHtml(props.CODSEC || "");
+        const info = match.info;
+
+        if (!info) {
+          return `
+            ${zonderTitel ? "" : `<div class="sector-tt-titel">${statNaam}</div>`}
+            <div class="sector-tt-sub">Statbel-code: ${codSec}</div>
+            <div class="sector-tt-note">Geen prijsdata voor deze sector in Excel.</div>
+          `;
+        }
+
+        const titel = match.matchType === "gemeente" ? statNaam : escapeHtml(info.naam);
+        const periodeTekst = info.periode ? ` &bull; ${escapeHtml(info.periode)}` : "";
+        const subRegel = `${escapeHtml(info.gemeente)}${periodeTekst}<br>Statbel: ${statNaam} (${codSec})`;
+        const maxVkRij = info.maxVk
+          ? `<tr><td>Max Bruto VK-prijs</td><td>${formatGrootBedrag(info.maxVk)}</td></tr>`
+          : "";
+        const noot = match.matchType === "gemeente"
+          ? `<div class="sector-tt-note">Geen aparte sectorprijs in Excel — gemeentecijfers (${escapeHtml(info.naam)}) getoond.</div>`
+          : "";
+
+        return `
+          ${zonderTitel ? "" : `<div class="sector-tt-titel">${titel}</div>`}
+          <div class="sector-tt-sub">${subRegel}</div>
+          <table class="sector-tt-tabel">
+            <tr><td>2,50%</td><td>${formatPrijsM2(info.p25)}</td></tr>
+            <tr class="sector-tt-gem"><td>Gemiddelde</td><td>${formatPrijsM2(info.gem)}</td></tr>
+            <tr><td>85,63%</td><td>${formatPrijsM2(info.p856)}</td></tr>
+            <tr><td>97,50%</td><td>${formatPrijsM2(info.p975)}</td></tr>
+            ${maxVkRij}
+          </table>
+          ${noot}
+        `;
+      }
+
+      function toonSectorStatus(tekst, isFout) {
+        sectorLaadHint.textContent = tekst;
+        sectorLaadHint.style.background = isFout ? "rgba(185, 28, 28, 0.94)" : "rgba(15, 23, 42, 0.92)";
+        sectorLaadHint.style.display = "block";
+      }
+
+      function tekenStatistischeSectorenGeoJson(geojson) {
+        const toegestaneNis = { "38008": true, "38014": true, "38016": true, "35011": true };
+        const alleFeatures = (geojson.features || []).filter(f => f && f.geometry);
+        const gefilterdeFeatures = alleFeatures.filter(f => {
+          const props = f.properties || {};
+          const codSec = String(props.CODSEC || "").trim();
+          let nis = String(props.NISCODE || props.niscode || props.CD_REFNIS || "").trim();
+          if (!nis && /^\d{5}/.test(codSec)) nis = codSec.substring(0, 5);
+          if (!nis) return true;
+          return toegestaneNis[nis];
+        });
+
+        if (gefilterdeFeatures.length === 0) {
+          toonSectorStatus("⚠️ 0 sectoren na filter (ontvangen: " + alleFeatures.length + ").", true);
+          sectorenBezig = false;
+          return;
+        }
+
+        let aantalMetKleur = 0;
+        const laag = L.geoJSON({ type: "FeatureCollection", features: gefilterdeFeatures }, {
+          pane: "sectorenPane",
+          style: feature => {
+            const match = zoekSectorPrijsVoorFeature(feature);
+            feature._prijsMatch = match;
+            const heeftEigenPrijs = match.matchType === "exact" || match.matchType === "naam";
+            const heeftGemeentePrijs = match.matchType === "gemeente";
+            const heeftKleur = heeftEigenPrijs || heeftGemeentePrijs;
+            if (heeftKleur) aantalMetKleur++;
+            const vulKleur = heeftKleur ? kleurVoorSectorGem(match.info.gem) : "#cbd5e1";
+
+            return {
+              color: heeftKleur ? "#14532d" : "#475569",
+              weight: heeftEigenPrijs ? 2.2 : 1.5,
+              opacity: heeftKleur ? 0.92 : 0.7,
+              dashArray: heeftEigenPrijs ? null : "5, 5",
+              fillColor: vulKleur,
+              fillOpacity: heeftEigenPrijs ? 0.44 : (heeftGemeentePrijs ? 0.28 : 0.12)
+            };
+          },
+          onEachFeature: (feature, layer) => {
+            const props = feature.properties || {};
+            const match = feature._prijsMatch || zoekSectorPrijsVoorFeature(feature);
+
+            if (!isTouch) {
+              layer.bindTooltip(bouwSectorTooltipHtml(props, match, false), {
+                sticky: true,
+                direction: "auto",
+                opacity: 0.98,
+                className: "sector-tooltip"
+              });
+
+              layer.on("mouseover", () => {
+                if (geselecteerdeSectorLaag !== layer) {
+                  layer.setStyle({
+                    weight: 3.5,
+                    color: "#052e16",
+                    fillOpacity: match.info ? 0.62 : 0.25
+                  });
+                  layer.bringToFront();
+                }
+              });
+
+              layer.on("mouseout", () => {
+                if (geselecteerdeSectorLaag !== layer) {
+                  laag.resetStyle(layer);
+                }
+              });
+            }
+
+            layer.on("click", e => {
+              if (!isTouch && !isMobiel()) return;
+              L.DomEvent.stopPropagation(e);
+              resetGeselecteerdeSector();
+              geselecteerdeSectorLaag = layer;
+              layer.setStyle({
+                weight: 3.5,
+                color: "#052e16",
+                fillOpacity: match.info ? 0.62 : 0.28
+              });
+              layer.bringToFront();
+
+              const titel = (match.info && match.matchType !== "gemeente")
+                ? match.info.naam
+                : (props.SECNAAM || "Statistische sector");
+              openBottomSheet("📊 " + titel, bouwSectorTooltipHtml(props, match, true));
+            });
+          }
+        });
+
+        sectorenGeoJsonLaag = laag;
+        statSectorenLaag.clearLayers();
+        laag.addTo(statSectorenLaag);
+        sectorenGeladen = true;
+        sectorenBezig = false;
+
+        if (aantalMetKleur === 0) {
+          toonSectorStatus(
+            "⚠️ " + gefilterdeFeatures.length + " sectoren getekend, maar 0 met prijs (" + sectorPrijzenLijst.length + " Excel-prijzen gelezen).",
+            true
+          );
+        } else {
+          const tip = (isTouch || isMobiel()) ? " — tik op een zone voor prijzen." : ".";
+          toonSectorStatus(
+            "✅ " + gefilterdeFeatures.length + " sectoren (" + aantalMetKleur + " ingekleurd)" + tip,
+            false
+          );
+          setTimeout(() => { sectorLaadHint.style.display = "none"; }, 4500);
+        }
+      }
+
+      function gebruikWmsFallback(reden) {
+        statSectorenLaag.clearLayers();
+        L.tileLayer.wms("https://geo.api.vlaanderen.be/StatistischeSectoren/wms", {
+          layers: "StatSec",
+          format: "image/png",
+          transparent: true,
+          opacity: 0.85,
+          maxZoom: 22,
+          attribution: "&copy; Digitaal Vlaanderen / Statbel"
+        }).addTo(statSectorenLaag);
+        sectorenGeladen = true;
+        sectorenBezig = false;
+        toonSectorStatus("⚠️ Enkel WMS-lijnen (geen kleur). Reden: " + (reden || "onbekend"), true);
+      }
+
+      async function laadStatistischeSectorenIndienNodig() {
+        if (sectorenGeladen || sectorenBezig) return;
+        sectorenBezig = true;
+        toonSectorStatus("⏳ Statistische sectoren laden...", false);
+
+        try {
+          const res = await roepApiAan("sectoren", actiefWachtwoord, false);
+          if (res && res.ok && res.features && res.features.length > 0) {
+            tekenStatistischeSectorenGeoJson(res);
+          } else {
+            gebruikWmsFallback((res && res.fouten ? res.fouten.join(" | ") : (res && res.fout)) || "0 features");
+          }
+        } catch (err) {
+          gebruikWmsFallback(err && err.message ? err.message : String(err));
+        }
+      }
+
+      // ======================================================================
+      // 500M STRAAL & LEGENDA (INKLAPBAAR OP MOBIEL)
+      // ======================================================================
+      let straalCirkel = null;
+      window.toggleStraal = function(lat, lon) {
+        if (straalCirkel) {
+          map.removeLayer(straalCirkel);
+          straalCirkel = null;
+        }
+        straalCirkel = L.circle([lat, lon], {
+          radius: 500, color: "#2563eb", weight: 2, dashArray: "6, 6", fillColor: "#3b82f6", fillOpacity: 0.08,
+          interactive: false
+        }).addTo(map);
+
+        const chkArchief = document.getElementById("chkArchief");
+        if (!chkArchief.checked) {
+          chkArchief.checked = true;
+          tekenKaart();
+        }
+        sluitBottomSheet();
+        map.fitBounds(straalCirkel.getBounds(), { padding: [30, 30] });
+      };
+
+      map.on("click", () => {
+        if (straalCirkel) {
+          map.removeLayer(straalCirkel);
+          straalCirkel = null;
+        }
+        if (bottomSheet.classList.contains("open")) {
+          sluitBottomSheet();
+        }
+      });
+
+      const legenda = L.control({ position: "bottomright" });
+      legenda.onAdd = () => {
+        const container = L.DomUtil.create("div");
+        L.DomEvent.disableClickPropagation(container);
+
+        const div = L.DomUtil.create("div", "legenda" + (isMobiel() ? " verborgen" : ""), container);
+        div.id = "legendaBox";
+        div.innerHTML = `
+          <b>Winst (Live &amp; Archief)</b><br>
+          <span class="dot" style="background:#16a34a"></span> &ge; &euro; 100.000<br>
+          <span class="dot" style="background:#f59e0b"></span> &euro; 0 &ndash; &euro; 100.000<br>
+          <span class="dot" style="background:#dc2626"></span> &lt; &euro; 0 (verlies)<br>
+          <span class="dot" style="background:#2563eb"></span> Onbekend<br>
+          <hr style="border:0;border-top:1px solid #e2e8f0;margin:5px 0;">
+          <span class="dot" style="background:#475569"></span> Live (volle stip)<br>
+          <span class="dot dot-archief"></span> Archief (stippelring)
+          <div id="sectorLegenda" style="display:none;">
+            <hr style="border:0;border-top:1px solid #e2e8f0;margin:5px 0;">
+            <b>Sectoren (gem. &euro;/m&sup2;)</b><br>
+            <span class="swatch" style="background:rgba(5,46,22,0.65)"></span> &ge; &euro; 3.000<br>
+            <span class="swatch" style="background:rgba(21,128,61,0.6)"></span> &euro; 2.600 &ndash; 3.000<br>
+            <span class="swatch" style="background:rgba(34,197,94,0.55)"></span> &euro; 2.200 &ndash; 2.600<br>
+            <span class="swatch" style="background:rgba(134,239,172,0.65)"></span> &lt; &euro; 2.200<br>
+            <span class="swatch" style="background:rgba(203,213,225,0.45);border-style:dashed;border-color:#475569"></span> Geen aparte prijs
+          </div>
+        `;
+
+        if (isMobiel()) {
+          const btn = L.DomUtil.create("button", "legenda-toggle", container);
+          btn.type = "button";
+          btn.textContent = "ℹ️ Legenda";
+          btn.style.marginTop = "4px";
+          btn.onclick = () => div.classList.toggle("verborgen");
+        }
+        return container;
+      };
+      legenda.addTo(map);
+
+      // ======================================================================
+      // DROPDOWNS, FORMATTERING & EXTERNE LINKS
+      // ======================================================================
+      [...new Set(allePanden.map(p => p.gemeente).filter(Boolean))].sort().forEach(g => {
+        const opt = document.createElement("option");
+        opt.value = g; opt.textContent = g;
+        document.getElementById("fGemeente").appendChild(opt);
+      });
+      [...new Set(allePanden.map(p => p.afwerking).filter(Boolean))].sort().forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s; opt.textContent = s;
+        document.getElementById("fStaat").appendChild(opt);
+      });
+
+      function updateBuurtDropdown() {
+        const selGem = document.getElementById("fGemeente").value;
+        const selBuurt = document.getElementById("fBuurt");
+        const huidigeKeuze = selBuurt.value;
+
+        const relevantePanden = selGem
+          ? allePanden.filter(p => p.gemeente === selGem)
+          : allePanden;
+
+        const buurten = [...new Set(relevantePanden.map(p => p.buurt).filter(Boolean))].sort();
+        selBuurt.innerHTML = '<option value="">Alle buurten / sectoren</option>';
+        buurten.forEach(b => {
+          const opt = document.createElement("option");
+          opt.value = b; opt.textContent = b;
+          selBuurt.appendChild(opt);
+        });
+
+        if (buurten.includes(huidigeKeuze)) {
+          selBuurt.value = huidigeKeuze;
+        }
+      }
+      updateBuurtDropdown();
+
+      const markersLaag = L.layerGroup().addTo(map);
+      let markerById = {};
+      let pandById = {};
+      let laatsteGefilterd = [];
+      let geselecteerdId = null;
+
+      function kleurVoorWinst(winstNum) {
+        if (winstNum === null || winstNum === undefined) return "#2563eb";
+        if (winstNum >= 100000) return "#16a34a";
+        if (winstNum >= 0) return "#f59e0b";
+        return "#dc2626";
+      }
+
+      function leesGetal(id) {
+        const val = document.getElementById(id).value;
+        return val !== "" ? Number(val) : null;
+      }
+
+      function formatKloof(kloofPct) {
+        if (kloofPct === null || kloofPct === undefined) return "";
+        const cls = kloofPct <= 0 ? "kloof-goed" : (kloofPct <= 15 ? "kloof-ok" : "kloof-hoog");
+        const teken = kloofPct > 0 ? "+" : "";
+        return ` <span class="${cls}">(${teken}${kloofPct}%)</span>`;
+      }
+
+      function escapeAttr(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function wgs84NaarLambert72(latDeg, lonDeg) {
+        const aWgs = 6378137.0;
+        const fWgs = 1.0 / 298.257223563;
+        const e2Wgs = 2 * fWgs - fWgs * fWgs;
+
+        const aBd = 6378388.0;
+        const fBd = 1.0 / 297.0;
+        const e2Bd = 2 * fBd - fBd * fBd;
+
+        const lat = latDeg * Math.PI / 180.0;
+        const lon = lonDeg * Math.PI / 180.0;
+
+        const sinLat = Math.sin(lat);
+        const cosLat = Math.cos(lat);
+        const N = aWgs / Math.sqrt(1.0 - e2Wgs * sinLat * sinLat);
+        const X = N * cosLat * Math.cos(lon);
+        const Y = N * cosLat * Math.sin(lon);
+        const Z = N * (1.0 - e2Wgs) * sinLat;
+
+        const dx = 106.868628;
+        const dy = -52.297783;
+        const dz = 103.723893;
+        const sec2rad = Math.PI / (180.0 * 3600.0);
+        const rx = -0.336570 * sec2rad;
+        const ry = 0.456955 * sec2rad;
+        const rz = -1.842183 * sec2rad;
+        const s = 1.0 + 1.2747e-6;
+
+        const X2 = dx + s * (X - rz * Y + ry * Z);
+        const Y2 = dy + s * (rz * X + Y - rx * Z);
+        const Z2 = dz + s * (-ry * X + rx * Y + Z);
+
+        const p = Math.hypot(X2, Y2);
+        const lonBd = Math.atan2(Y2, X2);
+        let latBd = Math.atan2(Z2, p * (1.0 - e2Bd));
+        for (let i = 0; i < 10; i++) {
+          const sinL = Math.sin(latBd);
+          const NBd = aBd / Math.sqrt(1.0 - e2Bd * sinL * sinL);
+          latBd = Math.atan2(Z2 + e2Bd * NBd * sinL, p);
+        }
+
+        const e = Math.sqrt(e2Bd);
+        const phi1 = (49.0 + 50.0 / 60.0 + 0.00204 / 3600.0) * Math.PI / 180.0;
+        const phi2 = (51.0 + 10.0 / 60.0 + 0.00204 / 3600.0) * Math.PI / 180.0;
+        const lam0 = (4.0 + 22.0 / 60.0 + 2.952 / 3600.0) * Math.PI / 180.0;
+        const x0 = 150000.013;
+        const y0 = 5400088.438;
+
+        const calcM = (phi) => Math.cos(phi) / Math.sqrt(1.0 - e2Bd * Math.sin(phi) * Math.sin(phi));
+        const calcT = (phi) => Math.tan(Math.PI / 4.0 - phi / 2.0) / Math.pow((1.0 - e * Math.sin(phi)) / (1.0 + e * Math.sin(phi)), e / 2.0);
+
+        const m1 = calcM(phi1), m2 = calcM(phi2);
+        const t1 = calcT(phi1), t2 = calcT(phi2), tPt = calcT(latBd);
+        const n = (Math.log(m1) - Math.log(m2)) / (Math.log(t1) - Math.log(t2));
+        const F = m1 / (n * Math.pow(t1, n));
+        const r = aBd * F * Math.pow(tPt, n);
+        const theta = n * (lonBd - lam0);
+
+        return {
+          x: x0 + r * Math.sin(theta),
+          y: y0 - r * Math.cos(theta)
+        };
+      }
+
+      function kopieerNaarKlembord(tekst) {
+        try {
+          const tmp = document.createElement("textarea");
+          tmp.value = tekst;
+          tmp.style.position = "fixed";
+          tmp.style.opacity = "0";
+          document.body.appendChild(tmp);
+          tmp.focus();
+          tmp.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(tmp);
+          if (ok) return true;
+        } catch (e) {}
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(tekst).catch(() => {});
+          return true;
+        }
+        return false;
+      }
+
+      window.openGeopunt = function(btn) {
+        const adres = btn.getAttribute("data-adres");
+        const schoonAdres = adres.replace(/,\s*belgi[eë]/i, "").trim();
+        const geopuntKaartUrl = `https://www.geopunt.be?app=algemene-kaart&adres=${encodeURIComponent(schoonAdres)}`;
+        const gekopieerd = kopieerNaarKlembord(schoonAdres);
+
+        const origineleTekst = btn.innerHTML;
+        window.open(geopuntKaartUrl, "_blank");
+
+        if (gekopieerd) {
+          btn.innerHTML = "✅ Geopunt";
+          setTimeout(() => { btn.innerHTML = origineleTekst; }, 2000);
+        }
+      };
+
+      window.openGeoplannen = function(btn) {
+        const adres = btn.getAttribute("data-adres");
+        const lat = Number(btn.getAttribute("data-lat"));
+        const lon = Number(btn.getAttribute("data-lon"));
+        const schoonAdres = adres.replace(/,\s*belgi[eë]/i, "").trim();
+
+        const l72 = wgs84NaarLambert72(lat, lon);
+        const selectie = JSON.stringify({ geolocator: [schoonAdres] });
+        const geoplannenUrl =
+          `https://geoplannen.omgeving.vlaanderen.be/?category=2&t=21&m=1&z=9` +
+          `&lon=${l72.x.toFixed(2)}&lat=${l72.y.toFixed(2)}` +
+          `&selectie=${encodeURIComponent(selectie)}&buffer=0`;
+
+        const gekopieerd = kopieerNaarKlembord(schoonAdres);
+        const origineleTekst = btn.innerHTML;
+        window.open(geoplannenUrl, "_blank");
+
+        if (gekopieerd) {
+          btn.innerHTML = "✅ Geoplannen";
+          setTimeout(() => { btn.innerHTML = origineleTekst; }, 2000);
+        }
+      };
+
+      function bouwHistoriekHtml(p) {
+        if (!p.historiek || p.historiek.length === 0) return "";
+        const regels = p.historiek.map(h => {
+          const datumTekst = h.datum ? ` (${escapeHtml(h.datum)})` : "";
+          let diffHtml = "";
+          if (h.verschilNum !== null && h.verschilPct !== null) {
+            const cls = h.verschilNum < 0 ? "kloof-goed" : (h.verschilNum > 0 ? "kloof-hoog" : "");
+            const tekenPct = h.verschilPct > 0 ? "+" : "";
+            diffHtml = ` <span class="${cls}">[${escapeHtml(h.verschilTekst)} / ${tekenPct}${h.verschilPct}%]</span>`;
+          }
+          return `<div>&bull; ${escapeHtml(h.status)}: <b>${escapeHtml(h.vraagprijs || "?")}</b>${datumTekst}${diffHtml}</div>`;
+        }).join("");
+
+        return `
+          <div class="historiek-box">
+            <b>🔄 Prijshistoriek (${p.historiek.length} eerdere/andere vermelding${p.historiek.length > 1 ? "en" : ""}):</b>
+            ${regels}
+          </div>
+        `;
+      }
+
+      function bouwPandDetailHtml(p, voorBottomSheet) {
+        const streetViewUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;
+        const routeUrl = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+        const wazeUrl = `https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes`;
+
+        const linkBtn = p.link && p.link.startsWith("http")
+          ? `<a class="actie-btn" href="${escapeAttr(p.link)}" target="_blank">🔗 Zoekertje</a>`
+          : (p.link ? `<br><small>Bron: ${escapeHtml(p.link)}</small>` : "");
+
+        const extraStatusInfo = p.isLive
+          ? (p.dagenOnline !== null ? `<br><b>Dagen online:</b> ${p.dagenOnline} dagen` : "")
+          : (p.verwijderDatum ? `<br><b>Offline sinds:</b> ${escapeHtml(p.verwijderDatum)}` : "");
+
+        const prijsM2Info = p.vraagprijsM2 ? ` (${escapeHtml(p.vraagprijsM2)}/m²)` : "";
+        const buurtInfo = p.buurt ? `<b>Buurt / Sector:</b> ${escapeHtml(p.buurt)}<br>` : "";
+        const historiekHtml = bouwHistoriekHtml(p);
+
+        const afst = afstandTotPand(p);
+        const afstandBadge = afst !== null ? `<span class="badge-afstand">📍 ${formatAfstand(afst)}</span>` : "";
+
+        const kopRegel = voorBottomSheet
+          ? `<span class="${p.isLive ? 'badge-live' : 'badge-archief'}">${escapeHtml(p.status)}</span> (${escapeHtml(p.gemeente)})${afstandBadge}`
+          : `<b>${escapeHtml(p.adres)}</b><br><span class="${p.isLive ? 'badge-live' : 'badge-archief'}">${escapeHtml(p.status)}</span> (${escapeHtml(p.gemeente)})${afstandBadge}`;
+
+        const inhoud = `
+          ${kopRegel}
+          <hr>
+          ${buurtInfo}
+          <b>Vraagprijs:</b> ${escapeHtml(p.vraagprijs)}${prijsM2Info}<br>
+          <b>Max aankoopprijs:</b> ${escapeHtml(p.maxAankoopprijs)}${formatKloof(p.kloofPct)}<br>
+          <b>Winst:</b> ${escapeHtml(p.winst)}<br>
+          <b>Pot. verkoopprijs:</b> ${escapeHtml(p.potVerkoop)}<br>
+          <b>Type / Staat:</b> ${escapeHtml(p.bebouwing)} - ${escapeHtml(p.afwerking)}<br>
+          <b>Opp. woning / grond:</b> ${escapeHtml(p.oppWoning)} m² / ${escapeHtml(p.oppGrond)} m²
+          ${extraStatusInfo}
+          ${historiekHtml}
+          <div class="actie-knoppen">
+            ${linkBtn}
+            <a class="actie-btn" href="${routeUrl}" target="_blank">🚗 Route</a>
+            <a class="actie-btn" href="${wazeUrl}" target="_blank">🧭 Waze</a>
+            <a class="actie-btn" href="${streetViewUrl}" target="_blank">👀 Street View</a>
+            <button type="button" class="actie-btn" data-adres="${escapeAttr(p.adresVolledig)}" onclick="openGeopunt(this)">🗺️ Geopunt</button>
+            <button type="button" class="actie-btn" data-adres="${escapeAttr(p.adresVolledig)}" data-lat="${p.lat}" data-lon="${p.lon}" onclick="openGeoplannen(this)">🏛️ Geoplannen</button>
+            <button type="button" class="actie-btn" onclick="toggleStraal(${p.lat}, ${p.lon})">⭕ 500m</button>
+          </div>
+        `;
+
+        return voorBottomSheet ? inhoud : `<div class="popup-box">${inhoud}</div>`;
+      }
+
+      function openPandDetail(p, marker) {
+        resetGeselecteerdeSector();
+        markeerInZijlijst(p.id, !isMobiel());
+
+        if (isMobiel()) {
+          map.closePopup();
+          openBottomSheet(p.adres, bouwPandDetailHtml(p, true));
+        } else {
+          sluitBottomSheet();
+          marker.unbindPopup();
+          marker.bindPopup(bouwPandDetailHtml(p, false), { maxWidth: 340 }).openPopup();
+        }
+      }
+
+      function berekenPosities(panden) {
+        const groepen = {};
+        panden.forEach(p => {
+          const key = `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+          if (!groepen[key]) groepen[key] = [];
+          groepen[key].push(p);
+        });
+
+        const posities = {};
+        Object.values(groepen).forEach(groep => {
+          if (groep.length === 1) {
+            const p = groep[0];
+            posities[p.id] = { lat: p.lat, lon: p.lon, verschoven: false };
+            return;
+          }
+          const n = groep.length;
+          const schaal = n > 6 ? 1.45 : 1.0;
+          const rLat = 0.00010 * schaal;
+          const rLon = 0.00016 * schaal;
+
+          groep.forEach((p, idx) => {
+            const hoek = (2 * Math.PI * idx) / n;
+            posities[p.id] = {
+              lat: p.lat + rLat * Math.sin(hoek),
+              lon: p.lon + rLon * Math.cos(hoek),
+              verschoven: true,
+              origLat: p.lat,
+              origLon: p.lon
+            };
+          });
+        });
+        return posities;
+      }
+
+      function sorteerLijst(lijst) {
+        const modus = document.getElementById("fSorteer").value;
+        const kopie = [...lijst];
+        const numOf = (v, fallback) => (v !== null && v !== undefined) ? v : fallback;
+
+        kopie.sort((a, b) => {
+          if (modus === "afstand_asc") {
+            return numOf(afstandTotPand(a), 1e12) - numOf(afstandTotPand(b), 1e12);
+          }
+          if (modus === "winst_desc") return numOf(b.winstNum, -1e12) - numOf(a.winstNum, -1e12);
+          if (modus === "kloof_asc") return numOf(a.kloofPct, 1e9) - numOf(b.kloofPct, 1e9);
+          if (modus === "nieuw_asc") return numOf(a.dagenSindsToevoeging, 1e9) - numOf(b.dagenSindsToevoeging, 1e9);
+          if (modus === "dagen_desc") return numOf(b.dagenOnline, -1) - numOf(a.dagenOnline, -1);
+          if (modus === "prijs_asc") return numOf(a.vraagprijsNum, 1e12) - numOf(b.vraagprijsNum, 1e12);
+          return 0;
+        });
+        return kopie;
+      }
+
+      function markeerInZijlijst(id, scrollNaarKaart) {
+        geselecteerdId = id;
+        document.querySelectorAll(".pand-kaart.geselecteerd").forEach(el => el.classList.remove("geselecteerd"));
+        const kaartEl = document.querySelector(`.pand-kaart[data-id="${id}"]`);
+        if (kaartEl) {
+          kaartEl.classList.add("geselecteerd");
+          if (scrollNaarKaart) {
+            kaartEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        }
+      }
+
+      function tekenZijlijst(gefilterd) {
+        const container = document.getElementById("sidebarList");
+        const modus = document.getElementById("fSorteer").value;
+        const gesorteerd = sorteerLijst(gefilterd);
+
+        if (gesorteerd.length === 0) {
+          container.innerHTML = '<div class="leeg-bericht">Geen panden gevonden voor deze filters.</div>';
+          return;
+        }
+
+        const gpsBanner = (modus === "afstand_asc" && !huidigeGps)
+          ? '<div class="leeg-bericht" style="padding:10px;background:#eff6ff;color:#1d4ed8;border-radius:6px;margin-bottom:6px;">📍 GPS-locatie wordt opgehaald voor sortering op afstand...</div>'
+          : "";
+
+        container.innerHTML = gpsBanner + gesorteerd.map(p => {
+          const kleur = kleurVoorWinst(p.winstNum);
+          const dotStyle = p.isLive
+            ? `background:${kleur}`
+            : `background:rgba(71,85,105,0.2);border:2px dashed ${kleur}`;
+          const statusBadge = p.isLive ? "Live" : "Archief";
+          const buurtTekst = p.buurt ? ` &bull; ${escapeHtml(p.buurt)}` : "";
+          const herpubTag = p.heeftHistoriek
+            ? `<span class="tag-herpub">🔄 Herpublicatie (${p.historiek.length})</span>`
+            : "";
+          const selCls = p.id === geselecteerdId ? " geselecteerd" : "";
+          const afst = afstandTotPand(p);
+          const afstandSpan = afst !== null
+            ? `<span class="pand-afstand">${formatAfstand(afst)}</span>`
+            : "";
+
+          return `
+            <div class="pand-kaart${selCls}" data-id="${escapeAttr(p.id)}">
+              <div class="pand-titel">
+                <span class="dot" style="${dotStyle}"></span>
+                <span>${escapeHtml(p.adres)}</span>
+                ${afstandSpan}
+              </div>
+              <div class="pand-sub">${statusBadge} &bull; ${escapeHtml(p.gemeente)}${buurtTekst}</div>
+              <div class="pand-rij">
+                <span><b>Vraag:</b> ${escapeHtml(p.vraagprijs || "-")}</span>
+                <span><b>Winst:</b> ${escapeHtml(p.winst || "-")}</span>
+              </div>
+              <div class="pand-rij">
+                <span><b>Max aankoop:</b> ${escapeHtml(p.maxAankoopprijs || "-")}${formatKloof(p.kloofPct)}</span>
+              </div>
+              ${herpubTag}
+            </div>
+          `;
+        }).join("");
+
+        container.querySelectorAll(".pand-kaart").forEach(el => {
+          el.addEventListener("click", () => {
+            const id = el.getAttribute("data-id");
+            const marker = markerById[id];
+            const pand = pandById[id];
+            if (marker && pand) {
+              if (isMobiel()) {
+                document.getElementById("sidebar").classList.add("verborgen");
+                document.getElementById("toggleSidebarBtn").classList.remove("actief");
+                map.invalidateSize();
+              }
+              const ll = marker.getLatLng();
+              map.setView(ll, Math.max(map.getZoom(), 16), { animate: true });
+              if (isMobiel()) {
+                setTimeout(() => map.panBy([0, 95], { animate: true }), 180);
+              }
+              openPandDetail(pand, marker);
+            }
+          });
+        });
+      }
+
+      function updateFilterKnopTekst() {
+        const ids = [
+          "fGemeente", "fBuurt", "fBebouwing", "fStaat", "fNieuw",
+          "fMinWoning", "fMaxWoning", "fMinGrond", "fMaxGrond",
+          "fMinDagen", "fMaxKloof", "fMinWinst", "fMaxPrijs", "fZoek"
+        ];
+        let actief = ids.filter(id => document.getElementById(id).value.trim() !== "").length;
+        if (document.getElementById("chkHerpub").checked) actief++;
+
+        const verborgen = document.getElementById("filtersPanel").classList.contains("verborgen");
+        const pijl = verborgen ? "🔽" : "🔼";
+        const suffix = actief > 0 ? ` (${actief})` : "";
+        document.getElementById("toggleFiltersBtn").textContent = `${pijl} Filters${suffix}`;
+      }
+
+      function tekenKaart() {
+        markersLaag.clearLayers();
+        markerById = {};
+        pandById = {};
+
+        const toonLive = document.getElementById("chkLive").checked;
+        const toonArchief = document.getElementById("chkArchief").checked;
+        const fGem = document.getElementById("fGemeente").value;
+        const fBuurt = document.getElementById("fBuurt").value;
+        const fBeb = document.getElementById("fBebouwing").value.toUpperCase();
+        const fStaat = document.getElementById("fStaat").value.toLowerCase();
+        const fNieuw = leesGetal("fNieuw");
+        const fMinWoning = leesGetal("fMinWoning");
+        const fMaxWoning = leesGetal("fMaxWoning");
+        const fMinGrond = leesGetal("fMinGrond");
+        const fMaxGrond = leesGetal("fMaxGrond");
+        const fMinDagen = leesGetal("fMinDagen");
+        const fMaxKloof = leesGetal("fMaxKloof");
+        const fMinWinst = leesGetal("fMinWinst");
+        const fMaxPrijs = leesGetal("fMaxPrijs");
+        const fZoek = document.getElementById("fZoek").value.trim().toLowerCase();
+        const fAlleenHerpub = document.getElementById("chkHerpub").checked;
+
+        let lijst = [];
+        if (toonLive) lijst = lijst.concat((data.live || []).map(p => ({ ...p, isLive: true })));
+        if (toonArchief) lijst = lijst.concat((data.archief || []).map(p => ({ ...p, isLive: false })));
+
+        const gefilterd = lijst.filter(p => {
+          if (fGem && p.gemeente !== fGem) return false;
+          if (fBuurt && p.buurt !== fBuurt) return false;
+          if (fBeb && p.bebouwing.toUpperCase() !== fBeb) return false;
+          if (fStaat && p.afwerking.toLowerCase() !== fStaat) return false;
+          if (fNieuw !== null && (p.dagenSindsToevoeging === null || p.dagenSindsToevoeging > fNieuw)) return false;
+          if (fMinWoning !== null && (p.oppWoningNum === null || p.oppWoningNum < fMinWoning)) return false;
+          if (fMaxWoning !== null && (p.oppWoningNum === null || p.oppWoningNum > fMaxWoning)) return false;
+          if (fMinGrond !== null && (p.oppGrondNum === null || p.oppGrondNum < fMinGrond)) return false;
+          if (fMaxGrond !== null && (p.oppGrondNum === null || p.oppGrondNum > fMaxGrond)) return false;
+          if (fMinDagen !== null && (p.dagenOnline === null || p.dagenOnline < fMinDagen)) return false;
+          if (fMaxKloof !== null && (p.kloofPct === null || p.kloofPct > fMaxKloof)) return false;
+          if (fMinWinst !== null && (p.winstNum === null || p.winstNum < fMinWinst)) return false;
+          if (fMaxPrijs !== null && (p.vraagprijsNum === null || p.vraagprijsNum > fMaxPrijs)) return false;
+          if (fZoek && !p.adres.toLowerCase().includes(fZoek)) return false;
+          if (fAlleenHerpub && !p.heeftHistoriek) return false;
+          return true;
+        });
+
+        laatsteGefilterd = gefilterd;
+        const posities = berekenPosities(gefilterd);
+        const touchModus = isTouch || isMobiel();
+
+        gefilterd.forEach(p => {
+          const pos = posities[p.id];
+          const kleur = kleurVoorWinst(p.winstNum);
+
+          if (pos.verschoven) {
+            L.polyline([[pos.origLat, pos.origLon], [pos.lat, pos.lon]], {
+              color: "#64748b",
+              weight: 1,
+              dashArray: "2, 3",
+              opacity: 0.7,
+              interactive: false
+            }).addTo(markersLaag);
+          }
+
+          const markerOpties = p.isLive
+            ? {
+                radius: touchModus ? 9 : 7,
+                color: "#ffffff",
+                fillColor: kleur,
+                fillOpacity: 0.95,
+                weight: 2,
+                interactive: !touchModus
+              }
+            : {
+                radius: touchModus ? 8 : 6,
+                color: kleur,
+                dashArray: "3, 2",
+                fillColor: kleur,
+                fillOpacity: 0.35,
+                weight: 2,
+                interactive: !touchModus
+              };
+
+          const zichtbareMarker = L.circleMarker([pos.lat, pos.lon], markerOpties).addTo(markersLaag);
+          let klikMarker = zichtbareMarker;
+
+          if (touchModus) {
+            klikMarker = L.circleMarker([pos.lat, pos.lon], {
+              radius: 20,
+              stroke: false,
+              fillColor: "#000000",
+              fillOpacity: 0.001,
+              interactive: true
+            }).addTo(markersLaag);
+          } else {
+            klikMarker.bindTooltip(`${p.adres} | ${p.vraagprijs}`);
+          }
+
+          klikMarker.on("click", e => {
+            L.DomEvent.stopPropagation(e);
+            openPandDetail(p, klikMarker);
+          });
+
+          markerById[p.id] = klikMarker;
+          pandById[p.id] = p;
+        });
+
+        document.getElementById("teller").textContent = `${gefilterd.length} panden`;
+        updateFilterKnopTekst();
+        tekenZijlijst(gefilterd);
+      }
+
+      document.getElementById("zoomSelectieBtn").addEventListener("click", () => {
+        const coords = Object.values(markerById).map(m => m.getLatLng());
+        if (coords.length === 0) {
+          alert("Geen zichtbare panden om op in te zoomen.");
+          return;
+        }
+        if (isMobiel()) {
+          document.getElementById("sidebar").classList.add("verborgen");
+          document.getElementById("toggleSidebarBtn").classList.remove("actief");
+          document.getElementById("filtersPanel").classList.add("verborgen");
+          document.getElementById("toggleFiltersBtn").classList.remove("actief");
+          updateFilterKnopTekst();
+          map.invalidateSize();
+        }
+        if (coords.length === 1) {
+          map.setView(coords[0], 16, { animate: true });
+        } else {
+          map.fitBounds(L.latLngBounds(coords), { padding: [40, 40], maxZoom: 16 });
+        }
+      });
+
+      document.getElementById("toggleFiltersBtn").addEventListener("click", () => {
+        const panel = document.getElementById("filtersPanel");
+        const btn = document.getElementById("toggleFiltersBtn");
+        panel.classList.toggle("verborgen");
+        btn.classList.toggle("actief", !panel.classList.contains("verborgen"));
+        if (isMobiel() && !panel.classList.contains("verborgen")) {
+          sluitBottomSheet();
+        }
+        updateFilterKnopTekst();
+        setTimeout(() => map.invalidateSize(), 120);
+      });
+
+      function toggleSidebar() {
+        const sidebar = document.getElementById("sidebar");
+        const btn = document.getElementById("toggleSidebarBtn");
+        sidebar.classList.toggle("verborgen");
+        btn.classList.toggle("actief", !sidebar.classList.contains("verborgen"));
+        if (isMobiel() && !sidebar.classList.contains("verborgen")) {
+          sluitBottomSheet();
+          document.getElementById("filtersPanel").classList.add("verborgen");
+          document.getElementById("toggleFiltersBtn").classList.remove("actief");
+          updateFilterKnopTekst();
+        }
+        setTimeout(() => map.invalidateSize(), 120);
+      }
+      document.getElementById("toggleSidebarBtn").addEventListener("click", toggleSidebar);
+      document.getElementById("closeSidebarBtn").addEventListener("click", toggleSidebar);
+
+      document.getElementById("fSorteer").addEventListener("change", () => {
+        if (document.getElementById("fSorteer").value === "afstand_asc" && !huidigeGps) {
+          startGpsVolgen(false);
+        }
+        tekenZijlijst(laatsteGefilterd);
+      });
+
+      document.getElementById("fGemeente").addEventListener("change", () => {
+        updateBuurtDropdown();
+        tekenKaart();
+      });
+
+      const filterIds = [
+        "chkLive", "chkArchief", "chkHerpub", "fBuurt", "fBebouwing", "fStaat", "fNieuw",
+        "fMinWoning", "fMaxWoning", "fMinGrond", "fMaxGrond",
+        "fMinDagen", "fMaxKloof", "fMinWinst", "fMaxPrijs", "fZoek"
+      ];
+
+      filterIds.forEach(id => {
+        document.getElementById(id).addEventListener("input", tekenKaart);
+        document.getElementById(id).addEventListener("change", tekenKaart);
+      });
+
+      document.getElementById("resetBtn").addEventListener("click", () => {
+        document.getElementById("chkLive").checked = true;
+        document.getElementById("chkArchief").checked = false;
+        document.getElementById("chkHerpub").checked = false;
+        [
+          "fGemeente", "fBuurt", "fBebouwing", "fStaat", "fNieuw",
+          "fMinWoning", "fMaxWoning", "fMinGrond", "fMaxGrond",
+          "fMinDagen", "fMaxKloof", "fMinWinst", "fMaxPrijs", "fZoek"
+        ].forEach(id => document.getElementById(id).value = "");
+        updateBuurtDropdown();
+        tekenKaart();
+      });
+
+      tekenKaart();
+      setTimeout(() => map.invalidateSize(), 150);
+    }
+  </script>
+</body>
+</html>
