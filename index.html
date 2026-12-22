@@ -430,41 +430,24 @@
         throw new Error("Vul eerst bovenaan in index.html jouw Web-app URL (/exec) in bij const API_URL.");
       }
 
-      const payload = JSON.stringify({
+      const params = new URLSearchParams({
         action: actie,
-        password: wachtwoord || "",
-        update: Boolean(bijwerken)
+        pw: wachtwoord || ""
       });
-
-      // 1. Probeer POST (wachtwoord in body, geen CORS preflight door text/plain)
-      try {
-        const resp = await fetch(API_URL, {
-          method: "POST",
-          credentials: "omit",
-          redirect: "follow",
-          body: payload
-        });
-        const txt = await resp.text();
-        if (resp.ok && txt.trim().startsWith("{")) {
-          return JSON.parse(txt);
-        }
-      } catch (e) {}
-
-      // 2. Fallback via GET (ook met credentials: "omit")
-      const params = new URLSearchParams({ action: actie, pw: wachtwoord || "" });
       if (bijwerken) params.set("update", "1");
-      const getUrl = API_URL + (API_URL.includes("?") ? "&" : "?") + params.toString();
 
-      const respGet = await fetch(getUrl, {
+      const url = API_URL + (API_URL.includes("?") ? "&" : "?") + params.toString();
+      const resp = await fetch(url, {
         method: "GET",
         credentials: "omit",
         redirect: "follow"
       });
-      const txtGet = await respGet.text();
-      if (!respGet.ok || !txtGet.trim().startsWith("{")) {
-        throw new Error("Kon geen verbinding maken met de Google Sheet API (controleer of de Web-app op 'Iedereen' staat).");
+
+      const txt = await resp.text();
+      if (!resp.ok || !txt.trim().startsWith("{")) {
+        throw new Error("Kon geen verbinding maken met de Google Sheet API (HTTP " + resp.status + ").");
       }
-      return JSON.parse(txtGet);
+      return JSON.parse(txt);
     }
 
     async function probeerAanmelden(wachtwoord, onthouden, isAutoLogin) {
